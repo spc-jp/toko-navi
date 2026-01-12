@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SNS投稿ジェネレーター Pro</title>
+    
+    <!-- React & DOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Icons (Lucide) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <!-- Config & Custom Styles -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans JP"', 'sans-serif'],
+                    },
+                    colors: {
+                        primary: '#3B82F6', // デフォルト（設定で変更可能にする想定）
+                        glass: 'rgba(255, 255, 255, 0.75)',
+                        glassDark: 'rgba(15, 23, 42, 0.75)',
+                    },
+                    boxShadow: {
+                        'glass': '0 8px 32px 0 rgba(31, 38, 135, 0.15)',
+                    },
+                    animation: {
+                        'fade-in': 'fadeIn 0.3s ease-out',
+                        'slide-up': 'slideUp 0.4s ease-out',
+                        'pulse-soft': 'pulseSoft 2s infinite',
+                    },
+                    keyframes: {
+                        fadeIn: {
+                            '0%': { opacity: '0' },
+                            '100%': { opacity: '1' },
+                        },
+                        slideUp: {
+                            '0%': { transform: 'translateY(20px)', opacity: '0' },
+                            '100%': { transform: 'translateY(0)', opacity: '1' },
+                        },
+                        pulseSoft: {
+                            '0%, 100%': { opacity: '1' },
+                            '50%': { opacity: '0.8' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background: linear-gradient(135deg, #f0f4f8 0%, #e2e8f0 100%);
+            min-height: 100vh;
+            color: #1e293b;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+        .glass-btn {
+            background: rgba(255, 255, 255, 0.5);
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            transition: all 0.2s;
+        }
+        .glass-btn:active {
+            transform: scale(0.98);
+        }
+        /* Mobile Scroll Snap for Industry Cards */
+        .snap-x-mandatory {
+            scroll-snap-type: x mandatory;
+        }
+        .snap-center {
+            scroll-snap-align: center;
+        }
+        /* Hide Scrollbar */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useMemo } = React;
+
+        // ----------------------------------------------------------------------
+        // 1. Data Definitions (辞書データ)
+        // ----------------------------------------------------------------------
+
+        // ユーザーがカスタマイズすべき初期値
+        const DEFAULT_SIGNATURE = `
+━━━━━━━━━━━━━━━━
+【会社名・屋号】
+📍 住所: 
+📞 電話: 
+🌐 Web: 
+━━━━━━━━━━━━━━━━`;
+
+        const INDUSTRIES = {
+            food: {
+                id: 'food',
+                label: '飲食・カフェ',
+                icon: 'Utensils',
+                color: 'bg-orange-100 text-orange-600',
+                desc: 'シズル感と来店喚起',
+                hashtags: ['#グルメ', '#ランチ', '#ディナー'],
+                tone: '親しみやすく、五感に訴える',
+                imagePrompts: {
+                    product: '自然光が入る窓際で撮影した料理のアップ。湯気や艶感を強調。背景はぼかす。',
+                    staff: 'スタッフが笑顔で調理または接客している自然な瞬間。清潔感を重視。',
+                    atmosphere: '店内の賑わいまたは落ち着いた空間。暖色系の照明を活かす。'
+                }
+            },
+            beauty: {
+                id: 'beauty',
+                label: '美容・サロン',
+                icon: 'Scissors',
+                color: 'bg-pink-100 text-pink-600',
+                desc: '憧れとビフォーアフター',
+                hashtags: ['#美容室', '#ネイル', '#自分磨き'],
+                tone: '洗練、共感、憧れ',
+                imagePrompts: {
+                    product: '仕上がり後のヘアスタイルやネイルのクローズアップ。リングライトなどを使用し肌を明るく。',
+                    staff: 'エプロン姿のスタッフのポートレート。信頼感のある笑顔。',
+                    atmosphere: '施術中の手元や、整えられたインテリアのインサートカット。'
+                }
+            },
+            mfg: {
+                id: 'mfg',
+                label: '製造・工場',
+                icon: 'Factory',
+                color: 'bg-blue-100 text-blue-600',
+                desc: '技術力と信頼',
+                hashtags: ['#ものづくり', '#工場', '#技術'],
+                tone: '実直、誇り、品質重視',
+                imagePrompts: {
+                    product: '製品の精密さがわかるマクロ撮影。金属の反射や質感をシャープに。',
+                    staff: '真剣な眼差しで作業する職人の横顔。ヘルメットや制服のロゴを入れる。',
+                    atmosphere: '工場全体の奥行きある構図。整理整頓された現場の美しさ。'
+                }
+            },
+            const: {
+                id: 'const',
+                label: '建設・建築',
+                icon: 'HardHat',
+                color: 'bg-yellow-100 text-yellow-700',
+                desc: '安全と現場の迫力',
+                hashtags: ['#建設現場', '#職人', '#安全第一'],
+                tone: '力強い、安心感、地域貢献',
+                imagePrompts: {
+                    product: '竣工した建物の青空バックの広角写真。または施工のビフォーアフター比較。',
+                    staff: '朝礼風景や図面を確認する姿。チームワークを感じさせる構図。',
+                    atmosphere: '養生がきれいにされた現場内部や、使用するこだわりの道具。'
+                }
+            },
+            prof: {
+                id: 'prof',
+                label: '士業・コンサル',
+                icon: 'Briefcase',
+                color: 'bg-indigo-100 text-indigo-600',
+                desc: '専門性と解決力',
+                hashtags: ['#専門家', '#相談', '#ビジネス'],
+                tone: '知的、誠実、寄り添う',
+                imagePrompts: {
+                    product: 'セミナー風景や資料の一部（機密配慮）。ホワイトボードを使った解説シーン。',
+                    staff: 'デスクで資料に目を通す真剣な表情、または相談者に向ける穏やかな笑顔。',
+                    atmosphere: 'オフィスの会議室やエントランス。清潔感と機密保持の安心感。'
+                }
+            },
+            retail: {
+                id: 'retail',
+                label: '小売・専門店',
+                icon: 'ShoppingBag',
+                color: 'bg-green-100 text-green-600',
+                desc: '商品魅力と使用感',
+                hashtags: ['#新商品', '#雑貨', '#おすすめ'],
+                tone: 'ワクワク感、ライフスタイル提案',
+                imagePrompts: {
+                    product: '商品を実際に使用しているシーン（手に持つ、部屋に置く）。サイズ感がわかるように。',
+                    staff: '商品ポップを書いている手元や、陳列を整える姿。',
+                    atmosphere: '商品棚のディスプレイ全体。季節感のある装飾を含める。'
+                }
+            },
+            med: {
+                id: 'med',
+                label: '医療・介護',
+                icon: 'Stethoscope',
+                color: 'bg-teal-100 text-teal-600',
+                desc: '安心とホスピタリティ',
+                hashtags: ['#健康', '#ケア', '#地域医療'],
+                tone: '優しさ、清潔、わかりやすさ',
+                imagePrompts: {
+                    product: 'リハビリ器具や検査機器の清潔な写真。無機質になりすぎないよう観葉植物などをボケに入れる。',
+                    staff: '利用者様（後ろ姿など）と目線の高さを合わせて話すスタッフの様子。',
+                    atmosphere: '待合室の明るい雰囲気や、バリアフリー対応の設備の紹介。'
+                }
+            },
+            estate: {
+                id: 'estate',
+                label: '不動産・リフォーム',
+                icon: 'Home',
+                color: 'bg-emerald-100 text-emerald-600',
+                desc: '暮らしのイメージ',
+                hashtags: ['#マイホーム', '#インテリア', '#物件'],
+                tone: '明るい、夢、具体的',
+                imagePrompts: {
+                    product: 'リフォーム後のキッチンの広角写真。生活感（花や果物）を少し添えてイメージ喚起。',
+                    staff: '物件をご案内している様子の遠景。',
+                    atmosphere: '日当たりの良さがわかる窓辺の写真や、こだわりの建材のアップ。'
+                }
+            }
+        };
+
+        const PURPOSES = [
+            { id: 'attract', label: '集客・販売', icon: 'Megaphone', mood: 'active' },
+            { id: 'hiring', label: '採用・求人', icon: 'Users', mood: 'sincere' },
+            { id: 'trust', label: '信頼・啓蒙', icon: 'ShieldCheck', mood: 'calm' },
+            { id: 'info', label: '告知・案内', icon: 'Bell', mood: 'flat' }
+        ];
+
+        // 季節のイベントデータ (1月〜12月)
+        const SEASONAL_EVENTS = {
+            1: [
+                { label: '🎍 お正月', topic: '新年のご挨拶', keyPoint: '本年もよろしくお願いいたします' },
+                { label: '👘 成人式', topic: '成人の日のお祝い', keyPoint: '新たな門出を応援します' },
+                { label: '❄️ 大寒', topic: '寒さ対策のご提案', keyPoint: '温かいサービスでほっと一息' }
+            ],
+            2: [
+                { label: '👹 節分', topic: '節分の行事', keyPoint: '季節の変わり目にリフレッシュ' },
+                { label: '🍫 バレンタイン', topic: 'バレンタインデー', keyPoint: '大切な人への贈り物や自分へのご褒美' },
+                { label: '🐱 猫の日', topic: '猫の日（2/22）', keyPoint: '癒しと遊び心をお届け' }
+            ],
+            3: [
+                { label: '🎎 ひな祭り', topic: 'ひな祭り', keyPoint: '春の訪れを感じる彩り' },
+                { label: '🌸 卒業・送別', topic: '卒業・送別シーズン', keyPoint: '感謝の気持ちを伝えるお手伝い' },
+                { label: '🎒 春分の日', topic: '春のお彼岸・春分', keyPoint: '新しい季節のスタート' }
+            ],
+            4: [
+                { label: '🌸 お花見', topic: '桜・お花見', keyPoint: '春爛漫の季節を楽しむ' },
+                { label: '🏫 新生活', topic: '新生活応援', keyPoint: '新しい環境でのスタートダッシュ' },
+                { label: '🌎 アースデイ', topic: 'アースデイ（地球の日）', keyPoint: '環境に優しい取り組み' }
+            ],
+            5: [
+                { label: '🎏 GW', topic: 'ゴールデンウィーク', keyPoint: '連休中の特別なお楽しみ' },
+                { label: '🧒 こどもの日', topic: 'こどもの日', keyPoint: '家族みんなで笑顔になれる' },
+                { label: '🌹 母の日', topic: '母の日ギフト', keyPoint: 'お母さんへ「ありがとう」を' }
+            ],
+            6: [
+                { label: '🦷 虫歯予防', topic: '虫歯予防デー', keyPoint: 'メンテナンスの大切さ' },
+                { label: '👔 父の日', topic: '父の日', keyPoint: 'お父さんへの感謝と労い' },
+                { label: '☔ 梅雨入り', topic: '梅雨の時期', keyPoint: '雨の日でも快適に過ごす工夫' }
+            ],
+            7: [
+                { label: '🎋 七夕', topic: '七夕の願い事', keyPoint: '夢や目標に向けた取り組み' },
+                { label: '🌊 海の日', topic: '海の日・夏本番', keyPoint: '夏を楽しむ準備はOK？' },
+                { label: '🎁 お中元', topic: 'お中元・夏のご挨拶', keyPoint: '日頃の感謝を込めた贈り物' }
+            ],
+            8: [
+                { label: '🌻 夏休み', topic: '夏休み・お盆', keyPoint: '夏の思い出づくり' },
+                { label: '🏔 山の日', topic: '山の日', keyPoint: '自然と触れ合うリフレッシュ' },
+                { label: '🎆 花火・祭り', topic: '夏祭り・花火大会', keyPoint: '地域を盛り上げるイベント' }
+            ],
+            9: [
+                { label: '防災の日', topic: '防災の日（9/1）', keyPoint: '備えあれば憂いなし' },
+                { label: '🌕 十五夜', topic: 'お月見・十五夜', keyPoint: '秋の夜長の楽しみ方' },
+                { label: '👵 敬老の日', topic: '敬老の日', keyPoint: '長寿のお祝いと感謝' }
+            ],
+            10: [
+                { label: '👓 メガネの日', topic: 'メガネの日（10/1）', keyPoint: '視点変えて新しい発見' },
+                { label: '🏃 スポーツ', topic: 'スポーツの日', keyPoint: '健康的な体づくり' },
+                { label: '🎃 ハロウィン', topic: 'ハロウィンイベント', keyPoint: '秋の収穫と仮装を楽しむ' }
+            ],
+            11: [
+                { label: '🍁 文化の日', topic: '文化の日', keyPoint: '芸術や学びに触れる秋' },
+                { label: '👔 勤労感謝', topic: '勤労感謝の日', keyPoint: '日々の頑張りを労う' },
+                { label: '🍷 ボジョレー', topic: 'ボジョレー解禁', keyPoint: '旬の味わいを楽しむ' }
+            ],
+            12: [
+                { label: '🎄 クリスマス', topic: 'クリスマス', keyPoint: '特別な日のための演出' },
+                { label: '🧹 大掃除', topic: '年末の大掃除', keyPoint: '一年の汚れを落としてスッキリ' },
+                { label: '🔔 年末', topic: '年末のご挨拶', keyPoint: '一年間の感謝を込めて' }
+            ]
+        };
+
+        // 共通NGワード
+        const CORE_NG_WORDS = ['絶対儲かる', 'No.1', '最高級', '100%', '元本保証', '確実に痩せる', 'コロナに効く'];
+
+        // ----------------------------------------------------------------------
+        // 2. Logic & Generators
+        // ----------------------------------------------------------------------
+
+        const generateContent = (industryId, purposeId, textData, settings) => {
+            const industry = INDUSTRIES[industryId];
+            const { topic, target, keyPoint } = textData;
+            
+            // 共通ハッシュタグ + 業種別
+            const tags = [...industry.hashtags, '#お問い合わせはお気軽に', '#プロの仕事', '#日常', `#${industry.label.replace('・','')}好きと繋がりたい`].slice(0, 7).join(' ');
+
+            // テンプレートロジック (簡易的な置換エンジン)
+            let fbText = '', igText = '', xText = '';
+            let hook = '', body = '', closing = '';
+
+            // Purposeによる文脈変化
+            if (purposeId === 'attract') {
+                hook = `【${topic}でお困りではありませんか？】\n${target}の皆様へ、朗報です。`;
+                body = `私たちの${industry.label}では、${keyPoint}にこだわったサービスを提供しています。\n「もっと早く知りたかった！」というお声をたくさんいただいています。`;
+                closing = `まずは一度、お試しください。\n感動をお届けすることをお約束します。`;
+            } else if (purposeId === 'hiring') {
+                hook = `【仲間を募集しています！】\n${industry.label}の現場で、一緒に働きませんか？`;
+                body = `現在、${topic}に力を入れています。\n求めるのは「${target}」な方。\n私たちの強みは${keyPoint}です。`;
+                closing = `未経験でも大歓迎。\nDMまたはお電話でお待ちしております！`;
+            } else if (purposeId === 'trust') {
+                hook = `【${industry.label}のプロとして伝えたいこと】\n今回は${topic}についてお話しします。`;
+                body = `日々の業務の中で、私たちが大切にしているのは「${keyPoint}」です。\n${target}のお客様に、より良い価値を届けるために。`;
+                closing = `これからも技術と知識を磨き続けます。\nいつもありがとうございます。`;
+            } else { // info
+                hook = `【お知らせ：${topic}】\nいつもご利用ありがとうございます。`;
+                body = `本日は${target}のお客様へ、${keyPoint}についてのご案内です。\n詳細は画像、または下記をご覧ください。`;
+                closing = `皆様のご利用・ご来店を心よりお待ちしております。`;
+            }
+
+            // FB (読み物形式)
+            fbText = `${hook}\n\n${body}\n\n━━━━━━━━━━━━━━━━\n💡 今日のポイント\n${keyPoint}\n━━━━━━━━━━━━━━━━\n\n${closing}\n\n${settings.signature || DEFAULT_SIGNATURE}\n\n${tags}`;
+
+            // IG (改行多め、共感重視)
+            igText = `${hook}\n.\n.\n${body.replace(/。/g, '。\n\n')}\n.\n.\n▼ 気になった方は保存ボタンを👇\n\n${closing}\n.\n.\n${tags}`;
+
+            // X (短文)
+            xText = `${topic}について。\n\n${industry.label}視点でお伝えすると、大事なのは「${keyPoint}」です。\n\n${target}の方にこそ知ってほしい内容です☺️\n\n#${industry.label.replace('・','')} ${industry.hashtags[0]}`;
+
+            // 返信テンプレ
+            const replies = [
+                { type: '丁寧', text: `${industryId === 'food' ? 'ご来店' : 'お問い合わせ'}ありがとうございます！✨\n${topic}について興味を持っていただき嬉しいです。\nぜひ詳細もお伝えできればと思いますので、お気軽にDMください！` },
+                { type: '常連・距離近め', text: `いつもありがとうございます！😊\n${keyPoint}、気づいていただけて嬉しいです！\nまたお会いできるのを楽しみにしていますね👍` },
+                { type: '誘導', text: `コメントありがとうございます！\n実は${topic}については、今だけの特別なご案内もございます。\nプロフィール欄のURLから詳細をご確認いただけますので、ぜひチェックしてみてください👀` }
+            ];
+
+            // 画像提案
+            const imgPrompt = industry.imagePrompts.product; // 簡易的にproductを使用。本来はカテゴリ選択で分岐
+
+            return { fb: fbText, ig: igText, x: xText, replies, imgPrompt };
+        };
+
+        const checkNgWords = (text, customNgWords) => {
+            const allNg = [...CORE_NG_WORDS, ...customNgWords.split(',').map(w => w.trim()).filter(w => w)];
+            const found = allNg.filter(word => text.includes(word));
+            return found;
+        };
+
+        // ----------------------------------------------------------------------
+        // 3. Components
+        // ----------------------------------------------------------------------
+
+        const Icon = ({ name, className }) => {
+            useEffect(() => {
+                lucide.createIcons();
+            }, [name]);
+            return <i data-lucide={name} className={className}></i>;
+        };
+
+        // トースト通知
+        const Toast = ({ message, show, onClose }) => {
+            if (!show) return null;
+            return (
+                <div className="fixed top-5 left-1/2 transform -translate-x-1/2 z-50 animate-slide-up">
+                    <div className="bg-slate-800 text-white px-6 py-3 rounded-full shadow-xl flex items-center gap-2">
+                        <Icon name="check-circle" className="w-5 h-5 text-green-400" />
+                        <span className="font-medium text-sm">{message}</span>
+                    </div>
+                </div>
+            );
+        };
+
+        // モーダル
+        const Modal = ({ isOpen, onClose, title, children }) => {
+            if (!isOpen) return null;
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                    <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose}></div>
+                    <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto animate-fade-in p-6">
+                        <div className="flex justify-between items-center mb-4">
+                            <h3 className="text-xl font-bold text-slate-800">{title}</h3>
+                            <button onClick={onClose} className="p-2 rounded-full hover:bg-slate-100">
+                                <Icon name="x" className="w-5 h-5" />
+                            </button>
+                        </div>
+                        {children}
+                    </div>
+                </div>
+            );
+        };
+
+        // ----------------------------------------------------------------------
+        // 4. Main App Component
+        // ----------------------------------------------------------------------
+
+        const App = () => {
+            // State
+            const [industry, setIndustry] = useState('food');
+            const [purpose, setPurpose] = useState('attract');
+            const [inputs, setInputs] = useState({ topic: '', target: '', keyPoint: '' });
+            const [result, setResult] = useState(null);
+            const [history, setHistory] = useState([]);
+            const [settings, setSettings] = useState({
+                signature: DEFAULT_SIGNATURE,
+                ngWords: '',
+                accentColor: '#3B82F6'
+            });
+            const [activeTab, setActiveTab] = useState('ig'); // ig, fb, x, reply, image
+            const [showSettings, setShowSettings] = useState(false);
+            const [toast, setToast] = useState({ show: false, msg: '' });
+            
+            // 選択中の月（デフォルトは現在の月）
+            const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+
+            // Refs
+            const resultRef = useRef(null);
+
+            // Load LocalStorage
+            useEffect(() => {
+                const savedHistory = localStorage.getItem('sns_gen_history');
+                const savedSettings = localStorage.getItem('sns_gen_settings');
+                if (savedHistory) setHistory(JSON.parse(savedHistory));
+                if (savedSettings) setSettings(JSON.parse(savedSettings));
+                
+                // Demo init
+                setInputs({
+                    topic: '春の新作メニュー',
+                    target: '近隣のオフィスワーカー',
+                    keyPoint: '旬のイチゴをたっぷり使用'
+                });
+            }, []);
+
+            // Save Settings
+            useEffect(() => {
+                localStorage.setItem('sns_gen_settings', JSON.stringify(settings));
+            }, [settings]);
+
+            // Save History
+            useEffect(() => {
+                localStorage.setItem('sns_gen_history', JSON.stringify(history));
+            }, [history]);
+
+            // Handlers
+            const handleGenerate = () => {
+                if (!inputs.topic) {
+                    showToast('トピックを入力してください');
+                    return;
+                }
+                const res = generateContent(industry, purpose, inputs, settings);
+                
+                // NG Word Check on Results
+                const ngCheck = {
+                    fb: checkNgWords(res.fb, settings.ngWords),
+                    ig: checkNgWords(res.ig, settings.ngWords),
+                    x: checkNgWords(res.x, settings.ngWords)
+                };
+                
+                const fullResult = { ...res, ngCheck, timestamp: new Date().toISOString(), ...inputs, industryId: industry, purposeId: purpose };
+                
+                setResult(fullResult);
+                
+                // Add to history
+                const newHistory = [fullResult, ...history].slice(0, 10);
+                setHistory(newHistory);
+                
+                // Scroll to result (Mobile)
+                setTimeout(() => {
+                    resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 100);
+
+                showToast('投稿案を生成しました！');
+            };
+
+            const handleCopy = (text) => {
+                navigator.clipboard.writeText(text);
+                showToast('コピーしました！');
+            };
+
+            const showToast = (msg) => {
+                setToast({ show: true, msg });
+                setTimeout(() => setToast({ show: false, msg: '' }), 3000);
+            };
+
+            const restoreHistory = (item) => {
+                setIndustry(item.industryId);
+                setPurpose(item.purposeId);
+                setInputs({ topic: item.topic, target: item.target, keyPoint: item.keyPoint });
+                setResult(item);
+                showToast('履歴から復元しました');
+            };
+            
+            const applySeasonalTopic = (event) => {
+                setInputs({
+                    topic: event.topic,
+                    target: 'フォロワーの皆様、地域のお客様',
+                    keyPoint: event.keyPoint
+                });
+                showToast(`「${event.label}」のネタを入力しました`);
+            };
+
+            // Dynamic Styles based on Industry
+            const currentIndustryColor = INDUSTRIES[industry].color;
+
+            return (
+                <div className="pb-24 md:pb-10 font-sans text-slate-700">
+                    <Toast show={toast.show} message={toast.msg} />
+
+                    {/* Header */}
+                    <header className="fixed top-0 w-full z-40 bg-white/80 backdrop-blur-md border-b border-slate-200 shadow-sm">
+                        <div className="max-w-4xl mx-auto px-4 py-3 flex justify-between items-center">
+                            <div>
+                                <h1 className="text-lg font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-indigo-600">
+                                    投稿ナビ Pro
+                                </h1>
+                                <p className="text-xs text-slate-500">めんどうを、考えなくていい形に</p>
+                            </div>
+                            <button onClick={() => setShowSettings(true)} className="p-2 rounded-full hover:bg-slate-100 transition">
+                                <Icon name="settings" className="w-6 h-6 text-slate-600" />
+                            </button>
+                        </div>
+                    </header>
+
+                    <main className="max-w-4xl mx-auto px-4 pt-20 space-y-8">
+
+                        {/* 1. Industry Selector */}
+                        <section className="animate-fade-in">
+                            <div className="flex items-center gap-2 mb-3">
+                                <span className="bg-slate-800 text-white text-xs px-2 py-0.5 rounded font-bold">STEP 1</span>
+                                <h2 className="font-bold text-slate-800">業種を選んでください</h2>
+                            </div>
+                            <div className="flex overflow-x-auto gap-3 pb-4 snap-x-mandatory no-scrollbar -mx-4 px-4 md:grid md:grid-cols-4 md:mx-0 md:px-0">
+                                {Object.values(INDUSTRIES).map((ind) => (
+                                    <button
+                                        key={ind.id}
+                                        onClick={() => setIndustry(ind.id)}
+                                        className={`flex-shrink-0 w-36 md:w-auto p-4 rounded-xl border-2 transition-all duration-300 snap-center flex flex-col items-center gap-2 text-center
+                                            ${industry === ind.id 
+                                                ? `border-blue-500 bg-white shadow-lg scale-105 ring-2 ring-blue-100` 
+                                                : 'border-transparent bg-white/60 hover:bg-white hover:shadow-md'
+                                            }`}
+                                    >
+                                        <div className={`p-3 rounded-full ${ind.color}`}>
+                                            <Icon name={ind.icon} className="w-6 h-6" />
+                                        </div>
+                                        <div>
+                                            <div className="font-bold text-sm text-slate-800">{ind.label}</div>
+                                            <div className="text-[10px] text-slate-500 mt-1">{ind.desc}</div>
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                        </section>
+
+                        {/* 2. Purpose Selector */}
+                        <section className="animate-fade-in" style={{animationDelay: '0.1s'}}>
+                            <div className="flex items-center gap-2 mb-3">
+                                <span className="bg-slate-800 text-white text-xs px-2 py-0.5 rounded font-bold">STEP 2</span>
+                                <h2 className="font-bold text-slate-800">投稿の目的は？</h2>
+                            </div>
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                {PURPOSES.map((pur) => (
+                                    <button
+                                        key={pur.id}
+                                        onClick={() => setPurpose(pur.id)}
+                                        className={`p-3 rounded-lg text-sm font-medium transition-all flex items-center justify-center gap-2
+                                            ${purpose === pur.id 
+                                                ? 'bg-slate-800 text-white shadow-md' 
+                                                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                                            }`}
+                                    >
+                                        <Icon name={pur.icon} className="w-4 h-4" />
+                                        {pur.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </section>
+
+                        {/* 3. Input Section */}
+                        <section className="glass-panel rounded-2xl p-6 shadow-glass animate-fade-in" style={{animationDelay: '0.2s'}}>
+                            <div className="flex items-center gap-2 mb-4">
+                                <span className="bg-slate-800 text-white text-xs px-2 py-0.5 rounded font-bold">STEP 3</span>
+                                <h2 className="font-bold text-slate-800">内容のメモ（箇条書きでOK）</h2>
+                            </div>
+
+                            {/* Seasonal Suggestions with Month Selector */}
+                            <div className="mb-6 bg-yellow-50/50 p-4 rounded-xl border border-yellow-100">
+                                <div className="flex items-center gap-2 mb-3">
+                                    <Icon name="calendar" className="w-4 h-4 text-yellow-800" />
+                                    <div className="relative group">
+                                        <select 
+                                            value={selectedMonth} 
+                                            onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                                            className="appearance-none bg-transparent font-bold text-yellow-800 text-sm outline-none cursor-pointer pr-6 hover:text-yellow-600 transition"
+                                        >
+                                            {[1,2,3,4,5,6,7,8,9,10,11,12].map(m => (
+                                                <option key={m} value={m}>{m}月</option>
+                                            ))}
+                                        </select>
+                                        <Icon name="chevron-down" className="w-3 h-3 text-yellow-800 absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                    </div>
+                                    <span className="text-sm font-bold text-yellow-800">の投稿アイデア (タップで自動入力)</span>
+                                </div>
+                                <div className="flex overflow-x-auto gap-2 pb-2 no-scrollbar">
+                                    {SEASONAL_EVENTS[selectedMonth]?.map((evt, idx) => (
+                                        <button 
+                                            key={idx}
+                                            onClick={() => applySeasonalTopic(evt)}
+                                            className="flex-shrink-0 bg-white border border-yellow-200 hover:bg-yellow-100 text-slate-700 px-4 py-2 rounded-full text-xs font-medium transition shadow-sm whitespace-nowrap"
+                                        >
+                                            {evt.label}
+                                        </button>
+                                    ))}
+                                    <div className="pr-2"></div>
+                                </div>
+                            </div>
+                            
+                            <div className="space-y-4">
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-500 mb-1">トピック・テーマ <span className="text-red-500">*</span></label>
+                                    <input 
+                                        type="text" 
+                                        value={inputs.topic}
+                                        onChange={(e) => setInputs({...inputs, topic: e.target.value})}
+                                        placeholder="例：春の新商品、臨時休業のお知らせ、お客様の声"
+                                        className="w-full p-3 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition bg-white/50"
+                                    />
+                                    {/* NGワード警告 (入力時) */}
+                                    {checkNgWords(inputs.topic, settings.ngWords).length > 0 && (
+                                        <p className="text-xs text-red-500 mt-1 flex items-center gap-1">
+                                            <Icon name="alert-triangle" className="w-3 h-3"/> NGワード検出: {checkNgWords(inputs.topic, settings.ngWords).join(', ')}
+                                        </p>
+                                    )}
+                                </div>
+                                <div className="grid md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-500 mb-1">伝えたい相手（ターゲット）</label>
+                                        <input 
+                                            type="text" 
+                                            value={inputs.target}
+                                            onChange={(e) => setInputs({...inputs, target: e.target.value})}
+                                            placeholder="例：30代の主婦、初めての方"
+                                            className="w-full p-3 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition bg-white/50"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-500 mb-1">一番のポイント・強み</label>
+                                        <input 
+                                            type="text" 
+                                            value={inputs.keyPoint}
+                                            onChange={(e) => setInputs({...inputs, keyPoint: e.target.value})}
+                                            placeholder="例：国産素材、最短即日対応"
+                                            className="w-full p-3 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition bg-white/50"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* Action Bar (Mobile Fixed / Desktop Static) */}
+                        <div className="fixed bottom-0 left-0 right-0 p-4 bg-white/90 backdrop-blur border-t border-slate-200 md:relative md:bg-transparent md:border-none md:p-0 z-30">
+                            <button 
+                                onClick={handleGenerate}
+                                className="w-full max-w-4xl mx-auto bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold py-4 rounded-xl shadow-lg hover:shadow-xl active:scale-95 transition flex items-center justify-center gap-2"
+                            >
+                                <Icon name="sparkles" className="w-5 h-5 animate-pulse-soft" />
+                                投稿を生成する
+                            </button>
+                        </div>
+
+                        {/* 4. Output Section */}
+                        {result && (
+                            <div ref={resultRef} className="space-y-6 animate-slide-up pb-10">
+                                <div className="flex items-center gap-2">
+                                    <span className="bg-slate-800 text-white text-xs px-2 py-0.5 rounded font-bold">RESULT</span>
+                                    <h2 className="font-bold text-slate-800">生成結果</h2>
+                                </div>
+
+                                <div className="glass-panel rounded-2xl overflow-hidden shadow-glass">
+                                    {/* Tabs */}
+                                    <div className="flex overflow-x-auto border-b border-slate-200 bg-slate-50/50">
+                                        {[
+                                            {id: 'ig', icon: 'instagram', label: 'Instagram'},
+                                            {id: 'fb', icon: 'facebook', label: 'Facebook'},
+                                            {id: 'x', icon: 'twitter', label: 'X (Twitter)'},
+                                            {id: 'reply', icon: 'message-circle', label: '返信例'},
+                                            {id: 'image', icon: 'image', label: '画像指示'}
+                                        ].map(tab => (
+                                            <button
+                                                key={tab.id}
+                                                onClick={() => setActiveTab(tab.id)}
+                                                className={`flex-1 min-w-[100px] py-4 text-sm font-medium flex flex-col items-center gap-1 border-b-2 transition
+                                                    ${activeTab === tab.id 
+                                                        ? 'border-blue-500 text-blue-600 bg-white' 
+                                                        : 'border-transparent text-slate-500 hover:bg-white/50'}`}
+                                            >
+                                                <Icon name={tab.icon} className="w-5 h-5" />
+                                                {tab.label}
+                                            </button>
+                                        ))}
+                                    </div>
+
+                                    {/* Content */}
+                                    <div className="p-6 min-h-[300px]">
+                                        {/* Instagram */}
+                                        {activeTab === 'ig' && (
+                                            <div className="space-y-4">
+                                                <div className="flex justify-between items-start">
+                                                    <h3 className="text-sm font-bold text-pink-600 flex items-center gap-2">
+                                                        <Icon name="instagram" className="w-4 h-4" /> Instagram向け (改行・共感)
+                                                    </h3>
+                                                    <button onClick={() => handleCopy(result.ig)} className="text-xs bg-slate-800 text-white px-3 py-1 rounded-full hover:bg-slate-700 transition">コピー</button>
+                                                </div>
+                                                <textarea readOnly className="w-full h-80 p-4 bg-slate-50 rounded-xl border-none focus:ring-0 resize-none text-sm leading-relaxed" value={result.ig}></textarea>
+                                                {result.ngCheck.ig.length > 0 && (
+                                                    <div className="bg-red-50 text-red-600 p-3 rounded-lg text-xs flex items-center gap-2">
+                                                        <Icon name="alert-octagon" className="w-4 h-4" />
+                                                        注意: 以下の言葉が含まれています [{result.ngCheck.ig.join(', ')}]
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {/* Facebook */}
+                                        {activeTab === 'fb' && (
+                                            <div className="space-y-4">
+                                                <div className="flex justify-between items-start">
+                                                    <h3 className="text-sm font-bold text-blue-700 flex items-center gap-2">
+                                                        <Icon name="facebook" className="w-4 h-4" /> Facebook向け (読み物)
+                                                    </h3>
+                                                    <button onClick={() => handleCopy(result.fb)} className="text-xs bg-slate-800 text-white px-3 py-1 rounded-full hover:bg-slate-700 transition">コピー</button>
+                                                </div>
+                                                <textarea readOnly className="w-full h-80 p-4 bg-slate-50 rounded-xl border-none focus:ring-0 resize-none text-sm leading-relaxed" value={result.fb}></textarea>
+                                            </div>
+                                        )}
+
+                                        {/* X */}
+                                        {activeTab === 'x' && (
+                                            <div className="space-y-4">
+                                                <div className="flex justify-between items-start">
+                                                    <h3 className="text-sm font-bold text-black flex items-center gap-2">
+                                                        <Icon name="twitter" className="w-4 h-4" /> X向け (短文・拡散)
+                                                    </h3>
+                                                    <button onClick={() => handleCopy(result.x)} className="text-xs bg-slate-800 text-white px-3 py-1 rounded-full hover:bg-slate-700 transition">コピー</button>
+                                                </div>
+                                                <div className="relative">
+                                                    <textarea readOnly className="w-full h-48 p-4 bg-slate-50 rounded-xl border-none focus:ring-0 resize-none text-sm leading-relaxed" value={result.x}></textarea>
+                                                    <span className={`absolute bottom-3 right-3 text-xs font-bold ${result.x.length > 140 ? 'text-red-500' : 'text-slate-400'}`}>
+                                                        {result.x.length} / 140文字
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* Replies */}
+                                        {activeTab === 'reply' && (
+                                            <div className="space-y-4">
+                                                <h3 className="text-sm font-bold text-slate-600">コメント返信テンプレート</h3>
+                                                <div className="grid gap-4">
+                                                    {result.replies.map((rep, idx) => (
+                                                        <div key={idx} className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm relative group">
+                                                            <div className="flex justify-between mb-2">
+                                                                <span className="text-xs font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded">{rep.type}</span>
+                                                                <button onClick={() => handleCopy(rep.text)} className="opacity-0 group-hover:opacity-100 transition text-blue-600 text-xs font-bold">コピー</button>
+                                                            </div>
+                                                            <p className="text-sm text-slate-700 whitespace-pre-wrap">{rep.text}</p>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* Images */}
+                                        {activeTab === 'image' && (
+                                            <div className="space-y-4">
+                                                <div className="bg-gradient-to-br from-indigo-50 to-purple-50 p-6 rounded-xl border border-indigo-100">
+                                                    <div className="flex items-center gap-2 mb-3">
+                                                        <Icon name="camera" className="w-5 h-5 text-indigo-600" />
+                                                        <h3 className="font-bold text-indigo-900">おすすめの撮影構図</h3>
+                                                    </div>
+                                                    <p className="text-sm text-indigo-800 leading-relaxed font-medium">
+                                                        {result.imgPrompt}
+                                                    </p>
+                                                    <div className="mt-4 pt-4 border-t border-indigo-200 text-xs text-indigo-600">
+                                                        💡 ヒント: スマホで撮る時は、グリッド線を出して水平垂直を意識するだけでプロっぽくなります。
+                                                    </div>
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-3 text-xs text-slate-500">
+                                                    <div className="bg-slate-50 p-3 rounded">✅ 明るい自然光を利用</div>
+                                                    <div className="bg-slate-50 p-3 rounded">✅ 余計な写り込みを排除</div>
+                                                    <div className="bg-slate-50 p-3 rounded">✅ ピントを主役に合わせる</div>
+                                                    <div className="bg-slate-50 p-3 rounded">✅ 背景をシンプルに</div>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* History Section */}
+                        {history.length > 0 && (
+                            <section className="pt-10 border-t border-slate-200">
+                                <h3 className="font-bold text-slate-500 mb-4 flex items-center gap-2">
+                                    <Icon name="history" className="w-4 h-4" /> 最近の履歴
+                                </h3>
+                                <div className="space-y-3">
+                                    {history.map((item, idx) => (
+                                        <div key={idx} onClick={() => restoreHistory(item)} className="bg-white p-4 rounded-xl shadow-sm border border-slate-100 flex items-center justify-between hover:bg-slate-50 cursor-pointer transition">
+                                            <div>
+                                                <div className="flex items-center gap-2 mb-1">
+                                                    <span className="text-[10px] bg-slate-100 px-2 py-0.5 rounded text-slate-500">{new Date(item.timestamp).toLocaleDateString()}</span>
+                                                    <span className="text-[10px] font-bold text-blue-600">{INDUSTRIES[item.industryId].label}</span>
+                                                </div>
+                                                <p className="font-bold text-sm text-slate-700">{item.topic}</p>
+                                            </div>
+                                            <Icon name="chevron-right" className="w-4 h-4 text-slate-400" />
+                                        </div>
+                                    ))}
+                                </div>
+                            </section>
+                        )}
+                    </main>
+
+                    {/* Settings Modal */}
+                    <Modal isOpen={showSettings} onClose={() => setShowSettings(false)} title="設定">
+                        <div className="space-y-6">
+                            <div>
+                                <label className="block text-sm font-bold text-slate-700 mb-2">署名 (全SNS共通)</label>
+                                <textarea 
+                                    className="w-full h-32 p-3 bg-slate-50 rounded-lg border border-slate-200 text-sm font-mono"
+                                    value={settings.signature}
+                                    onChange={(e) => setSettings({...settings, signature: e.target.value})}
+                                ></textarea>
+                                <p className="text-xs text-slate-400 mt-1">店舗情報やURLを設定しておくと自動で挿入されます。</p>
+                            </div>
+                            
+                            <div>
+                                <label className="block text-sm font-bold text-slate-700 mb-2">NGワード設定 (カンマ区切り)</label>
+                                <input 
+                                    type="text"
+                                    className="w-full p-3 bg-slate-50 rounded-lg border border-slate-200 text-sm"
+                                    value={settings.ngWords}
+                                    placeholder="例: 格安, 無料, 閉店"
+                                    onChange={(e) => setSettings({...settings, ngWords: e.target.value})}
+                                />
+                                <p className="text-xs text-slate-400 mt-1">入力や生成結果に含まれていた場合に警告を出します。</p>
+                            </div>
+
+                            <div className="pt-4 border-t border-slate-100">
+                                <button onClick={() => setShowSettings(false)} className="w-full bg-slate-800 text-white py-3 rounded-xl font-bold">
+                                    閉じる
+                                </button>
+                            </div>
+                        </div>
+                    </Modal>
+
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
